@@ -6,9 +6,13 @@ Authentication API for the support mobile app and web BFF.
     embeds a normalized user payload for the client.
 
 **AuthenticationView**
-    Action-routed POST (e.g. ``create_new_account`` → register) under onboarding URLs.
+    Admin-only staff invite (``create_new_account``). Public self-signup is disabled;
+    existing admins create accounts here or via Django admin (``/support-admin/``).
 
-Both POST entrypoints are IP rate-limited (see ``ratelimit`` decorators) to reduce brute force.
+**LogoutView**
+    Blacklists the submitted refresh token so logout/refresh rotation take effect.
+
+Login/invite/logout POSTs are IP rate-limited (see ``ratelimit`` decorators) to reduce brute force.
 """
 from datetime import datetime
 
@@ -18,12 +22,15 @@ from django.utils.decorators import method_decorator
 from django_ratelimit.decorators import ratelimit
 from rest_framework import status
 from rest_framework.generics import CreateAPIView
-from rest_framework.permissions import AllowAny
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.views import APIView
+from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView as BaseTokenRefreshView
 
 from main.models.user import SupportStaff, User
+from main.permissions import IsSupportAdmin
 from main.serializers import (
     CustomTokenObtainPairSerializer,
     support_app_user_payload,
@@ -58,13 +65,20 @@ class TokenRefreshView(BaseTokenRefreshView):
     name="post",
 )
 class AuthenticationView(CreateAPIView):
-    permission_classes = [AllowAny]
+    """
+    Staff onboarding actions. Public self-signup is not available.
+
+    ``create_new_account`` invites a support staff user and requires an authenticated
+    support admin (or Django superuser). Prefer Django admin for day-to-day invites.
+    """
+
+    permission_classes = [IsAuthenticated, IsSupportAdmin]
     action_handlers = {
-        "create_new_account": "register",
+        "create_new_account": "invite_staff",
     }
 
     def post(self, request, *args, **kwargs):
-        """Route ``action`` URL segment to register or other onboarding handlers."""
+        """Route ``action`` URL segment to invite or other onboarding handlers."""
         action = kwargs.get("action")
         if action not in self.action_handlers:
             return Response({"error": "Invalid action"}, status=status.HTTP_400_BAD_REQUEST)
@@ -72,12 +86,13 @@ class AuthenticationView(CreateAPIView):
         handler = getattr(self, self.action_handlers[action])
         return handler(request)
 
-    def register(self, request):
+    def invite_staff(self, request):
         """
-        Self-service support staff signup. Expects request.data.credentials:
-        email, password, first_name, last_name (same shape as client register).
+        Admin-only support staff invite. Expects request.data.credentials:
+        email, password, first_name, last_name (same shape as the former public register).
 
-        Creates User (is_support) + SupportStaff(role=support). Public admin signup is not allowed.
+        Optional ``role`` in credentials: ``support`` (default) or ``admin``.
+        Creates User (is_support) + SupportStaff. Does not issue tokens for the new user.
         """
         try:
             data = request.data.get("credentials")
@@ -93,6 +108,7 @@ class AuthenticationView(CreateAPIView):
             last_name = (data.get("last_name") or "").strip()
             gender = (data.get("gender") or "").strip().lower()
             dob_raw = data.get("dob")
+            role = (data.get("role") or "support").strip().lower()
 
             if not all([email, password, first_name, last_name]):
                 return Response(
@@ -102,6 +118,11 @@ class AuthenticationView(CreateAPIView):
             if len(password) < 8:
                 return Response(
                     {"error": "Password must be at least 8 characters."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if role not in ("support", "admin"):
+                return Response(
+                    {"error": "role must be support or admin."},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 
@@ -141,6 +162,9 @@ class AuthenticationView(CreateAPIView):
                 )
                 user.is_support = True
                 update_fields = ["is_support"]
+                if role == "admin":
+                    user.is_admin = True
+                    update_fields.append("is_admin")
                 if gender:
                     user.gender = gender
                     update_fields.append("gender")
@@ -148,18 +172,56 @@ class AuthenticationView(CreateAPIView):
                     user.dob = dob
                     update_fields.append("dob")
                 user.save(update_fields=update_fields)
-                SupportStaff.objects.create(user=user, role="support")
-
-            refresh = RefreshToken.for_user(user)
+                SupportStaff.objects.create(user=user, role=role)
 
             return Response(
                 {
-                    "message": "Your support account has been created successfully.",
+                    "message": "Support staff account created successfully.",
                     "user": support_app_user_payload(user),
-                    "access": str(refresh.access_token),
-                    "refresh": str(refresh),
                 },
                 status=status.HTTP_201_CREATED,
             )
         except Exception as e:
             return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+
+
+@method_decorator(
+    ratelimit(key="ip", rate="30/m", method="POST", block=rate_limit_json_response),
+    name="post",
+)
+class LogoutView(APIView):
+    """
+    Blacklist a refresh token so it cannot be reused after logout.
+
+    Accepts ``{"refresh": "<token>"}``. Authentication is optional so a client can
+    still blacklist after clearing local access state; a valid refresh is required.
+    """
+
+    permission_classes = [AllowAny]
+
+    def post(self, request, *args, **kwargs):
+        refresh = request.data.get("refresh")
+        if not refresh:
+            return Response(
+                {"error": "refresh token is required"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            token = RefreshToken(refresh)
+            token.blacklist()
+        except TokenError:
+            return Response(
+                {"error": "Invalid or expired refresh token."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        except AttributeError:
+            return Response(
+                {
+                    "error": (
+                        "Token blacklist is not configured. "
+                        "Ensure rest_framework_simplejwt.token_blacklist is installed."
+                    )
+                },
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        return Response({"message": "Logged out successfully."}, status=status.HTTP_200_OK)

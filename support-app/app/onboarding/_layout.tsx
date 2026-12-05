@@ -13,7 +13,6 @@ const OnboardingLayout = () => {
     <View style={styles.container}>
       <StatusBar barStyle={statusBarStyle} />
       <Stack screenOptions={{ headerShown: false }}>
-        <Stack.Screen name="SignUpScreen" />
         <Stack.Screen name="SigninScreen" />
         <Stack.Screen name="ForgotPasswordScreen" />
         <Stack.Screen name="ResetPasswordScreen" />
