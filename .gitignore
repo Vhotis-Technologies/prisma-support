@@ -42,6 +42,12 @@ app-example
 .env.staging
 env
 
+# Python
+__pycache__/
+*.py[cod]
+server/prisma/test_db.sqlite3
+server/prisma/test_db.sqlite3-*
+
 redis/data/dump.rdb
 
 prisma_client/node_modules

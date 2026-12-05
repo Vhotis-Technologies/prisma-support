@@ -45,7 +45,7 @@ const axiosInstance = axios.create({
 const publicEndpoints = [
   "/api/v1/authentication/login/",
   "/api/v1/authentication/refresh/",
-  "/api/v1/onboard/create_new_account/",
+  "/api/v1/authentication/logout/",
 ];
 
 export const axiosBaseQuery = (): BaseQueryFn => {
