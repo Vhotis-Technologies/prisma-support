@@ -1229,6 +1229,7 @@ a.address-card {
 
 .address-search-input {
   position: relative;
+  display: block;
 }
 
 .address-search-status {
@@ -1270,6 +1271,21 @@ a.address-card {
 
 .address-suggestions button:hover {
   background: var(--primary-soft);
+}
+
+.address-suggestions button strong {
+  display: block;
+}
+
+.address-suggestions button span {
+  display: block;
+  margin-top: 0.15rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.address-search-input input {
+  padding-right: 6.5rem;
 }
 
 .address-selected {

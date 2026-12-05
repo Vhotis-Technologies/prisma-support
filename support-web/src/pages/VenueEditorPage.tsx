@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import AppShell from "../components/AppShell";
+import VenueAddressField from "../components/VenueAddressField";
 import LoadingLine from "../components/LoadingLine";
 import StatusBanner from "../components/StatusBanner";
 import { loadError, type LoadState, type Notice } from "../lib/load";
@@ -147,6 +148,10 @@ export default function VenueEditorPage() {
 
   async function onCreate(event: FormEvent) {
     event.preventDefault();
+    if (!form.latitude || !form.longitude) {
+      setNotice({ type: "error", message: "Choose an address from the list." });
+      return;
+    }
     setNotice(null);
     setSaving("create");
     try {
@@ -162,6 +167,10 @@ export default function VenueEditorPage() {
   async function onSaveProfile(event: FormEvent) {
     event.preventDefault();
     if (isNew) return;
+    if (!form.latitude || !form.longitude) {
+      setNotice({ type: "error", message: "Choose an address from the list." });
+      return;
+    }
     setNotice(null);
     setSaving("profile");
     try {
@@ -237,35 +246,19 @@ export default function VenueEditorPage() {
           </select>
         </label>
       </div>
-      <label className="field">
-        <span>Address</span>
-        <input
-          value={form.address}
-          onChange={(event) => setField("address", event.target.value)}
-          required
-        />
-        <span className="field-hint">Coordinates come from Google Places and are required.</span>
-      </label>
-      <div className="field-grid">
-        <label className="field">
-          <span>Latitude</span>
-          <input
-            inputMode="decimal"
-            value={form.latitude}
-            onChange={(event) => setField("latitude", event.target.value)}
-            required
-          />
-        </label>
-        <label className="field">
-          <span>Longitude</span>
-          <input
-            inputMode="decimal"
-            value={form.longitude}
-            onChange={(event) => setField("longitude", event.target.value)}
-            required
-          />
-        </label>
-      </div>
+      <VenueAddressField
+        address={form.address}
+        latitude={form.latitude}
+        longitude={form.longitude}
+        onChange={(next) =>
+          setForm((current) => ({
+            ...current,
+            address: next.address,
+            latitude: next.latitude,
+            longitude: next.longitude,
+          }))
+        }
+      />
       <label className="field">
         <span>Bay instructions</span>
         <textarea
