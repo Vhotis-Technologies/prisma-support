@@ -27,6 +27,10 @@ import VehicleDetailPage from "./pages/VehicleDetailPage";
 import ActivitiesPage from "./pages/ActivitiesPage";
 import VoucherDetailPage from "./pages/VoucherDetailPage";
 import VouchersPage from "./pages/VouchersPage";
+import VenuesPage from "./pages/VenuesPage";
+import VenueEditorPage from "./pages/VenueEditorPage";
+import ValetDaysPage from "./pages/ValetDaysPage";
+import ValetDayEditorPage from "./pages/ValetDayEditorPage";
 import AccountingMonthPage from "./pages/AccountingMonthPage";
 import AccountingPage from "./pages/AccountingPage";
 import CrewUnpaidDetailPage from "./pages/CrewUnpaidDetailPage";
@@ -78,6 +82,10 @@ export default function App() {
             <Route path="/crew-chats/:threadId" element={<CrewChatDetailPage />} />
             <Route path="/vouchers" element={<VouchersPage />} />
             <Route path="/vouchers/:kind/:voucherId" element={<VoucherDetailPage />} />
+            <Route path="/venues" element={<VenuesPage />} />
+            <Route path="/venues/:venueId" element={<VenueEditorPage />} />
+            <Route path="/valet-days" element={<ValetDaysPage />} />
+            <Route path="/valet-days/:valetDayId" element={<ValetDayEditorPage />} />
             <Route path="/payouts" element={<PayoutsPage />} />
             {/* unpaid must precede :kind or "unpaid" is captured as a payout kind */}
             <Route path="/payouts/unpaid/:crewMemberId" element={<CrewUnpaidDetailPage />} />

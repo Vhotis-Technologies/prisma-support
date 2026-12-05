@@ -14,6 +14,8 @@ from main.views.vouchers import SupportVouchersProxyView
 from main.views.gift_vouchers import SupportGiftVouchersProxyView
 from main.views.accounting import SupportAccountingProxyView
 from main.views.payouts import SupportPayoutsProxyView
+from main.views.venues import SupportVenuesProxyView
+from main.views.valet_days import SupportValetDaysProxyView
 from main.views.password_reset import (
     RequestPasswordResetView,
     ResetPasswordView,
@@ -77,6 +79,16 @@ urlpatterns = [
         "payouts/<str:action>/",
         SupportPayoutsProxyView.as_view(),
         name="payouts",
+    ),
+    path(
+        "venues/<str:action>/",
+        SupportVenuesProxyView.as_view(),
+        name="venues",
+    ),
+    path(
+        "valet-days/<str:action>/",
+        SupportValetDaysProxyView.as_view(),
+        name="valet_days",
     ),
     path("auth/password-reset/", RequestPasswordResetView.as_view(), name="request_password_reset"),
     path(
