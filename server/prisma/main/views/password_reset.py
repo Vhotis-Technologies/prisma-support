@@ -127,12 +127,12 @@ class ValidateResetTokenView(APIView):
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 
+            # Do not return user_email — token possession must not leak account email.
             return Response(
                 {
                     "valid": True,
                     "message": "Token is valid",
                     "expires_at": reset_token.expires_at.isoformat(),
-                    "user_email": reset_token.user.email,
                 },
                 status=status.HTTP_200_OK,
             )

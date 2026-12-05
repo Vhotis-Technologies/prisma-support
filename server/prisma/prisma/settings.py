@@ -7,7 +7,7 @@ client_staging_redis in staging (shared across all staging stacks). Override via
 
 from pathlib import Path
 from datetime import timedelta
-from urllib.parse import quote_plus, urlparse
+from urllib.parse import quote, quote_plus, urlparse
 import sys
 import os
 import json
@@ -35,13 +35,17 @@ _IS_TESTING = (
 SECRET_KEY = os.getenv('DJANGO_SECRET_KEY') or os.getenv('SECRET_KEY')
 if _IS_TESTING and not SECRET_KEY:
     SECRET_KEY = 'test-insecure-django-secret-key'
-DEBUG = os.getenv('DEBUG') == 'True'
+# DEBUG defaults off; only enable when env is exactly 'True'.
+DEBUG = os.getenv('DEBUG', 'False') == 'True'
 
 _allowed_hosts_env = os.getenv('ALLOWED_HOSTS')
 if _allowed_hosts_env:
     ALLOWED_HOSTS = [h.strip() for h in _allowed_hosts_env.split(',') if h.strip()]
-else:
+elif _IS_TESTING:
     ALLOWED_HOSTS = ['*']
+else:
+    # Never default to '*' in deployed environments (host-header attacks).
+    ALLOWED_HOSTS = ['localhost', '127.0.0.1']
 if IS_STAGING and '*' not in ALLOWED_HOSTS:
     for suffix in ('.ngrok-free.app', '.ngrok.io', '.ngrok.app'):
         if suffix not in ALLOWED_HOSTS:
@@ -267,8 +271,16 @@ USE_TZ = True
 _DEFAULT_REDIS_HOST = 'client_staging_redis' if IS_STAGING else 'prisma_redis'
 REDIS_HOST = os.getenv('REDIS_HOST', _DEFAULT_REDIS_HOST)
 REDIS_PORT = int(os.getenv('REDIS_PORT', '6379'))
+REDIS_PASSWORD = (os.getenv('REDIS_PASSWORD') or '').strip()
 _redis_cache_db = int(os.getenv('REDIS_CACHE_DB', '2'))
 _redis_channel_db = int(os.getenv('REDIS_CHANNEL_DB', '9'))
+
+
+def _build_redis_url(db: int) -> str:
+    """Build ``redis://[:password@]host:port/db``; password required in non-test deploys via env."""
+    auth = f':{quote(REDIS_PASSWORD, safe="")}@' if REDIS_PASSWORD else ''
+    return f'redis://{auth}{REDIS_HOST}:{REDIS_PORT}/{db}'
+
 
 if _IS_TESTING:
     CACHES = {
@@ -285,13 +297,16 @@ if _IS_TESTING:
     # django-ratelimit is a no-op when this is False (avoids Redis in tests).
     RATELIMIT_ENABLE = False
 else:
+    if not REDIS_PASSWORD and not DEBUG and not _IS_COLLECTSTATIC:
+        # Fail closed in production/staging when password is missing (shared Redis was exploited).
+        raise ImproperlyConfigured(
+            'REDIS_PASSWORD must be set when DEBUG is False '
+            '(Redis must require AUTH; put the same value in requirepass / CELERY_* URLs).'
+        )
     CACHES = {
         'default': {
             'BACKEND': 'django.core.cache.backends.redis.RedisCache',
-            'LOCATION': os.getenv(
-                'REDIS_URL',
-                f'redis://{REDIS_HOST}:{REDIS_PORT}/{_redis_cache_db}',
-            ),
+            'LOCATION': os.getenv('REDIS_URL') or _build_redis_url(_redis_cache_db),
         },
     }
     CHANNEL_LAYERS = {
@@ -300,7 +315,7 @@ else:
             "CONFIG": {
                 "hosts": [
                     {
-                        "address": f"redis://{REDIS_HOST}:{REDIS_PORT}/{_redis_channel_db}",
+                        "address": _build_redis_url(_redis_channel_db),
                         # Avoid idle socket read timeouts that drop websocket consumers.
                         "socket_timeout": None,
                         "socket_connect_timeout": 10,
@@ -318,14 +333,8 @@ if _IS_TESTING:
     CELERY_TASK_ALWAYS_EAGER = True
     CELERY_TASK_EAGER_PROPAGATES = True
 
-CELERY_BROKER_URL = os.getenv(
-    'CELERY_BROKER_URL',
-    f'redis://{REDIS_HOST}:{REDIS_PORT}/0',
-)
-CELERY_RESULT_BACKEND = os.getenv(
-    'CELERY_RESULT_BACKEND',
-    f'redis://{REDIS_HOST}:{REDIS_PORT}/1',
-)
+CELERY_BROKER_URL = os.getenv('CELERY_BROKER_URL') or _build_redis_url(0)
+CELERY_RESULT_BACKEND = os.getenv('CELERY_RESULT_BACKEND') or _build_redis_url(1)
 CELERY_ACCEPT_CONTENT = ['json']
 CELERY_TASK_SERIALIZER = 'json'
 CELERY_RESULT_SERIALIZER = 'json'
@@ -364,6 +373,70 @@ REST_FRAMEWORK = {
         'rest_framework.parsers.FormParser',
         'rest_framework.parsers.JSONParser',
     ),
+    'EXCEPTION_HANDLER': 'main.util.exception_handlers.custom_exception_handler',
+}
+
+# Rotating file logs + stdout (Docker collects stdout; files rotate to avoid unbounded growth).
+_LOG_DIR = BASE_DIR / 'logs'
+_log_handlers = {
+    'console': {
+        'class': 'logging.StreamHandler',
+        'formatter': 'standard',
+    },
+}
+_root_handlers = ['console']
+if not _IS_TESTING:
+    try:
+        _LOG_DIR.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        _LOG_DIR = BASE_DIR
+    _log_handlers['file'] = {
+        'class': 'logging.handlers.RotatingFileHandler',
+        'filename': str(_LOG_DIR / 'django.log'),
+        'maxBytes': 20 * 1024 * 1024,
+        'backupCount': 5,
+        'formatter': 'standard',
+    }
+    _log_handlers['error_file'] = {
+        'class': 'logging.handlers.RotatingFileHandler',
+        'filename': str(_LOG_DIR / 'django_error.log'),
+        'maxBytes': 20 * 1024 * 1024,
+        'backupCount': 5,
+        'formatter': 'standard',
+        'level': 'ERROR',
+    }
+    _root_handlers = ['console', 'file', 'error_file']
+
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'formatters': {
+        'standard': {
+            'format': '%(asctime)s [%(levelname)s] %(name)s: %(message)s',
+        },
+    },
+    'handlers': _log_handlers,
+    'root': {
+        'handlers': _root_handlers,
+        'level': 'INFO',
+    },
+    'loggers': {
+        'django.request': {
+            'handlers': ['console'] + (['error_file'] if 'error_file' in _log_handlers else []),
+            'level': 'WARNING',
+            'propagate': False,
+        },
+        'django.security': {
+            'handlers': ['console'] + (['error_file'] if 'error_file' in _log_handlers else []),
+            'level': 'WARNING',
+            'propagate': False,
+        },
+        'main.audit': {
+            'handlers': ['console'] + (['file'] if 'file' in _log_handlers else []),
+            'level': 'INFO',
+            'propagate': False,
+        },
+    },
 }
 
 SIMPLE_JWT = {

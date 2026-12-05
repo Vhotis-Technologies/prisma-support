@@ -1,11 +1,15 @@
 """
 Celery tasks for the support Django app (transactional email via Microsoft Graph).
 """
+import logging
+
 from celery import shared_task
 from django.conf import settings
 from django.template.loader import render_to_string
 
 from main.util.graph_mail import send_mail as graph_send_mail
+
+logger = logging.getLogger(__name__)
 
 
 def _password_reset_link(reset_token: str) -> str:
@@ -21,8 +25,8 @@ def _password_reset_link(reset_token: str) -> str:
     return f"{base}/api/v1/auth/web-reset-password/?token={reset_token}"
 
 
-@shared_task
-def send_password_reset_email(user_email, user_name, reset_token):
+@shared_task(bind=True, max_retries=3, default_retry_delay=30)
+def send_password_reset_email(self, user_email, user_name, reset_token):
     """
     Queue HTML password-reset email.
 
@@ -30,13 +34,7 @@ def send_password_reset_email(user_email, user_name, reset_token):
     at ``/reset-password?token=``. Falls back to Django
     ``/api/v1/auth/web-reset-password/`` until that env is set.
 
-    Args:
-        user_email: Recipient address.
-        user_name: Display name for template greeting.
-        reset_token: Opaque token appended to reset URL query string.
-
-    Returns:
-        str: Success or failure message for Celery logs.
+    Failures are logged and retried (Celery must not mark them succeeded).
     """
     subject = "Reset Your Prisma Support Password"
     web_reset_url = _password_reset_link(reset_token)
@@ -52,6 +50,11 @@ def send_password_reset_email(user_email, user_name, reset_token):
 
     try:
         graph_send_mail(subject, html_message, user_email)
-        return f"Password reset email sent successfully to {user_email}"
-    except Exception as e:
-        return f"Failed to send password reset email: {str(e)}"
+        logger.info("task_ok task=send_password_reset_email")
+        return "Password reset email sent successfully"
+    except Exception as exc:
+        logger.exception(
+            "task_failed task=send_password_reset_email retries=%s",
+            self.request.retries,
+        )
+        raise self.retry(exc=exc)
