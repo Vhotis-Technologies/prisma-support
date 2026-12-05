@@ -2,13 +2,13 @@
  * Auth persistence: Redux holds the active session; SecureStore mirrors it only when "Remember me" is on
  * (same idea as the client app). Rehydrate from SecureStore on launch only when tokens + user were persisted.
  */
-import { useLoginMutation } from "@/app/store/api/authApi";
+import { useLoginMutation, useLogoutMutation } from "@/app/store/api/authApi";
 import {
   clearAuthTokens,
   persistAuthTokens,
   persistAuthUser,
 } from "@/app/store/authTokens";
-import { useAppDispatch } from "@/app/store/main_store";
+import { useAppDispatch, useAppSelector } from "@/app/store/main_store";
 import { clearSession, setSession } from "@/app/store/slices/authSlice";
 import { router, type Href } from "expo-router";
 import * as SecureStore from "expo-secure-store";
@@ -28,8 +28,10 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 const AuthContextProvider = ({ children }: { children: React.ReactNode }) => {
   const dispatch = useAppDispatch();
+  const refreshFromState = useAppSelector((s) => s.auth.refresh);
   const { setAlertConfig, setIsVisible } = useAlertContext();
   const [loginRequest] = useLoginMutation();
+  const [logoutRequest] = useLogoutMutation();
 
   useEffect(() => {
     let cancelled = false;
@@ -64,6 +66,15 @@ const AuthContextProvider = ({ children }: { children: React.ReactNode }) => {
       type: "success",
       isVisible: true,
       onConfirm: async () => {
+        const refresh =
+          refreshFromState || (await SecureStore.getItemAsync("refresh"));
+        if (refresh) {
+          try {
+            await logoutRequest({ refresh }).unwrap();
+          } catch {
+            // Local session still clears even if blacklist call fails.
+          }
+        }
         dispatch(clearSession());
         await clearAuthTokens();
         router.replace("/" as Href);

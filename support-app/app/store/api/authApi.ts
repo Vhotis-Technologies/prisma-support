@@ -25,15 +25,6 @@ export interface LoginRequest {
   password: string;
 }
 
-export interface RegisterSupportRequest {
-  email: string;
-  password: string;
-  first_name: string;
-  last_name: string;
-  gender: "male" | "female";
-  dob?: string;
-}
-
 export interface AuthTokens {
   access: string;
   refresh: string;
@@ -41,10 +32,6 @@ export interface AuthTokens {
 
 export type LoginResponse = AuthTokens & {
   user?: SupportUserPayload;
-};
-
-export type RegisterSupportResponse = AuthTokens & {
-  user: SupportUserPayload;
 };
 
 export type ResetPasswordResponse = AuthTokens & {
@@ -64,23 +51,11 @@ export const authApi = createApi({
       }),
     }),
 
-    registerSupport: builder.mutation<
-      RegisterSupportResponse,
-      RegisterSupportRequest
-    >({
+    logout: builder.mutation<{ message: string }, { refresh: string }>({
       query: (body) => ({
-        url: "/api/v1/onboard/create_new_account/",
+        url: "/api/v1/authentication/logout/",
         method: "POST",
-        data: {
-          credentials: {
-            email: body.email,
-            password: body.password,
-            first_name: body.first_name,
-            last_name: body.last_name,
-            gender: body.gender,
-            ...(body.dob ? { dob: body.dob } : {}),
-          },
-        },
+        data: body,
       }),
     }),
 
@@ -144,7 +119,7 @@ export const authApi = createApi({
 
 export const {
   useLoginMutation,
-  useRegisterSupportMutation,
+  useLogoutMutation,
   useGetMeQuery,
   usePatchMeNotificationsMutation,
   useRequestPasswordResetMutation,

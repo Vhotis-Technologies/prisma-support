@@ -22,15 +22,6 @@ export type LoginRequest = {
   password: string;
 };
 
-export type RegisterSupportRequest = {
-  email: string;
-  password: string;
-  first_name: string;
-  last_name: string;
-  gender: "male" | "female";
-  dob?: string;
-};
-
 export type AuthTokens = {
   access: string;
   refresh: string;
@@ -38,10 +29,6 @@ export type AuthTokens = {
 
 export type LoginResponse = AuthTokens & {
   user?: SupportUserPayload;
-};
-
-export type RegisterSupportResponse = AuthTokens & {
-  user: SupportUserPayload;
 };
 
 export type ResetPasswordResponse = AuthTokens & {

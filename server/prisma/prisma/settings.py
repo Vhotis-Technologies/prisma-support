@@ -26,8 +26,15 @@ IS_STAGING = PRISMA_ENV == 'staging'
 _IS_COLLECTSTATIC = any(
     arg == 'collectstatic' or arg.endswith('/collectstatic') for arg in sys.argv
 )
+# Local/CI test runs should not require Postgres, Redis, or GCS credentials.
+_IS_TESTING = (
+    os.getenv('DJANGO_TESTING') == '1'
+    or any(arg == 'test' or arg.endswith('/test') for arg in sys.argv)
+)
 
-SECRET_KEY = os.getenv('DJANGO_SECRET_KEY')
+SECRET_KEY = os.getenv('DJANGO_SECRET_KEY') or os.getenv('SECRET_KEY')
+if _IS_TESTING and not SECRET_KEY:
+    SECRET_KEY = 'test-insecure-django-secret-key'
 DEBUG = os.getenv('DEBUG') == 'True'
 
 _allowed_hosts_env = os.getenv('ALLOWED_HOSTS')
@@ -59,6 +66,7 @@ INSTALLED_APPS = [
     'channels_redis',
     'django_celery_beat',
     'storages',
+    'rest_framework_simplejwt.token_blacklist',
     'main',
 ]
 
@@ -123,17 +131,26 @@ def _resolve_database_url():
 
 
 _database_url = _resolve_database_url()
-if not _database_url:
+if _IS_TESTING:
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.sqlite3',
+            'NAME': BASE_DIR / 'test_db.sqlite3',
+        }
+    }
+elif not _database_url:
     raise ImproperlyConfigured(
         'Set DATABASE_URL or POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_HOST, and POSTGRES_DB '
         f'(PRISMA_ENV={PRISMA_ENV!r}).'
     )
-DATABASES = {
-    'default': dj_database_url.config(
-        default=_database_url,
-        conn_max_age=int(os.getenv('DATABASE_CONN_MAX_AGE', '0')),
-    ),
-}
+else:
+    # Production (master) defaults conn_max_age to 0; override via DATABASE_CONN_MAX_AGE.
+    DATABASES = {
+        'default': dj_database_url.config(
+            default=_database_url,
+            conn_max_age=int(os.getenv('DATABASE_CONN_MAX_AGE', '0')),
+        ),
+    }
 
 
 # Media storage. collectstatic only needs staticfiles — never load GCS secrets during image build.
@@ -173,7 +190,7 @@ _STATICFILES_STORAGE = {
     'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage',
 }
 
-if _IS_COLLECTSTATIC:
+if _IS_COLLECTSTATIC or _IS_TESTING:
     STORAGES = {
         'default': {
             'BACKEND': 'django.core.files.storage.FileSystemStorage',
@@ -253,33 +270,53 @@ REDIS_PORT = int(os.getenv('REDIS_PORT', '6379'))
 _redis_cache_db = int(os.getenv('REDIS_CACHE_DB', '2'))
 _redis_channel_db = int(os.getenv('REDIS_CHANNEL_DB', '9'))
 
-CACHES = {
-    'default': {
-        'BACKEND': 'django.core.cache.backends.redis.RedisCache',
-        'LOCATION': os.getenv(
-            'REDIS_URL',
-            f'redis://{REDIS_HOST}:{REDIS_PORT}/{_redis_cache_db}',
-        ),
-    },
-}
+if _IS_TESTING:
+    CACHES = {
+        'default': {
+            'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+            'LOCATION': 'prisma-support-tests',
+        },
+    }
+    CHANNEL_LAYERS = {
+        'default': {
+            'BACKEND': 'channels.layers.InMemoryChannelLayer',
+        },
+    }
+    # django-ratelimit is a no-op when this is False (avoids Redis in tests).
+    RATELIMIT_ENABLE = False
+else:
+    CACHES = {
+        'default': {
+            'BACKEND': 'django.core.cache.backends.redis.RedisCache',
+            'LOCATION': os.getenv(
+                'REDIS_URL',
+                f'redis://{REDIS_HOST}:{REDIS_PORT}/{_redis_cache_db}',
+            ),
+        },
+    }
+    CHANNEL_LAYERS = {
+        "default": {
+            "BACKEND": "channels_redis.core.RedisChannelLayer",
+            "CONFIG": {
+                "hosts": [
+                    {
+                        "address": f"redis://{REDIS_HOST}:{REDIS_PORT}/{_redis_channel_db}",
+                        # Avoid idle socket read timeouts that drop websocket consumers.
+                        "socket_timeout": None,
+                        "socket_connect_timeout": 10,
+                        "retry_on_timeout": True,
+                    },
+                ],
+            },
+        },
+    }
 RATELIMIT_USE_CACHE = 'default'
 
-CHANNEL_LAYERS = {
-    "default": {
-        "BACKEND": "channels_redis.core.RedisChannelLayer",
-        "CONFIG": {
-            "hosts": [
-                {
-                    "address": f"redis://{REDIS_HOST}:{REDIS_PORT}/{_redis_channel_db}",
-                    # Avoid idle socket read timeouts that drop websocket consumers.
-                    "socket_timeout": None,
-                    "socket_connect_timeout": 10,
-                    "retry_on_timeout": True,
-                },
-            ],
-        },
-    },
-}
+# Avoid email / Celery side effects during the test suite.
+if _IS_TESTING:
+    EMAIL_BACKEND = 'django.core.mail.backends.locmem.EmailBackend'
+    CELERY_TASK_ALWAYS_EAGER = True
+    CELERY_TASK_EAGER_PROPAGATES = True
 
 CELERY_BROKER_URL = os.getenv(
     'CELERY_BROKER_URL',
@@ -302,9 +339,8 @@ ASGI_APPLICATION = 'prisma.asgi.application'
 # Static files configuration
 STATIC_URL = '/static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
-STATICFILES_DIRS = [
-    BASE_DIR / 'static',
-]
+_static_dir = BASE_DIR / 'static'
+STATICFILES_DIRS = [_static_dir] if _static_dir.is_dir() else []
 
 # Whitenoise configuration
 WHITENOISE_USE_FINDERS = DEBUG

@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   clearSession,
+  getRefreshToken,
   getStoredUser,
   hasSession,
   SESSION_CLEARED_EVENT,
@@ -76,6 +77,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const logout = useCallback(() => {
+    const refresh = getRefreshToken();
+    if (refresh) {
+      void authApi.logout(refresh).catch(() => {
+        // Local session still clears even if blacklist call fails.
+      });
+    }
     clearSession();
     setUser(null);
   }, []);

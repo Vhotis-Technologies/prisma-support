@@ -1,6 +1,6 @@
 import { createSlice, PayloadAction } from "@reduxjs/toolkit";
 
-/** Role selected on sign-up UI; only `support` can complete public registration. */
+/** Legacy role selection retained for onboarding state; public signup is disabled. */
 export type SignUpRoleSelection = "admin" | "support" | null;
 
 export interface OnboardingState {

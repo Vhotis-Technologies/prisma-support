@@ -1,12 +1,10 @@
-/** Login, refresh, me, and password reset. No public signup UI. */
+/** Login, refresh, logout, me, and password reset. No public signup UI. */
 import { SUPPORT_API } from "../../lib/routes";
 import type {
   LoginRequest,
   LoginResponse,
   PatchMeNotificationsRequest,
   RefreshTokenResponse,
-  RegisterSupportRequest,
-  RegisterSupportResponse,
   ResetPasswordResponse,
   SupportUserPayload,
   ValidateResetTokenResponse,
@@ -24,17 +22,8 @@ export function refreshAccessToken(refresh: string) {
   return postData<RefreshTokenResponse>(SUPPORT_API.refresh, { refresh });
 }
 
-export function registerSupport(body: RegisterSupportRequest) {
-  return postData<RegisterSupportResponse>(SUPPORT_API.register, {
-    credentials: {
-      email: body.email,
-      password: body.password,
-      first_name: body.first_name,
-      last_name: body.last_name,
-      gender: body.gender,
-      ...(body.dob ? { dob: body.dob } : {}),
-    },
-  });
+export function logout(refresh: string) {
+  return postData<{ message: string }>(SUPPORT_API.logout, { refresh });
 }
 
 export function getMe() {
