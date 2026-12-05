@@ -1,7 +1,12 @@
 """URL routes for the support API (included under api/v1/)."""
 
 from django.urls import path
-from main.views.authentication import AuthenticationView, CustomTokenObtainPairView, TokenRefreshView
+from main.views.authentication import (
+    AuthenticationView,
+    CustomTokenObtainPairView,
+    LogoutView,
+    TokenRefreshView,
+)
 from main.views.notifications import NotificationsView
 from main.views.profile import ProfileView
 from main.views.dashboard import SupportDashboardView
@@ -27,6 +32,7 @@ from main.views.crew_chat import SupportCrewChatView, CrewChatBridgeView
 urlpatterns = [
     path("authentication/login/", CustomTokenObtainPairView.as_view(), name="login"),
     path("authentication/refresh/", TokenRefreshView.as_view(), name="refresh"),
+    path("authentication/logout/", LogoutView.as_view(), name="logout"),
     path("onboard/<str:action>/", AuthenticationView.as_view(), name="onboard"),
     path("me/", ProfileView.as_view(), name="me"),
     path("notifications/<str:action>/", NotificationsView.as_view(), name="notifications"),

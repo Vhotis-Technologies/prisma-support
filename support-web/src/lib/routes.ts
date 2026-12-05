@@ -9,7 +9,9 @@ export const SUPPORT_API = {
 
   login: "/api/v1/authentication/login/",
   refresh: "/api/v1/authentication/refresh/",
-  register: "/api/v1/onboard/create_new_account/",
+  logout: "/api/v1/authentication/logout/",
+  /** Admin-only invite (not public self-signup). Prefer Django admin for day-to-day invites. */
+  inviteStaff: "/api/v1/onboard/create_new_account/",
   me: "/api/v1/me/",
   passwordReset: "/api/v1/auth/password-reset/",
   validateResetToken: "/api/v1/auth/validate-reset-token/",
@@ -114,7 +116,7 @@ export const PUBLIC_PATH_PREFIXES: SupportApiPath[] = [
   SUPPORT_API.health,
   SUPPORT_API.login,
   SUPPORT_API.refresh,
-  SUPPORT_API.register,
+  SUPPORT_API.logout,
   SUPPORT_API.passwordReset,
   SUPPORT_API.validateResetToken,
   SUPPORT_API.resetPassword,
