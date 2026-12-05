@@ -1809,6 +1809,10 @@ a.address-card {
   font-size: 0.65rem;
 }
 
+.booking-card--conflict {
+  border-color: var(--error);
+}
+
 .kicker a {
   color: var(--primary);
   font-weight: 650;
