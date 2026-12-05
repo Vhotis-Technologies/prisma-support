@@ -1,14 +1,28 @@
-import { Link } from "react-router-dom";
 import AppShell from "../components/AppShell";
+import BookingMonthCalendar from "../components/BookingMonthCalendar";
 import EmptyState from "../components/EmptyState";
 import LoadingLine from "../components/LoadingLine";
 import StatusBanner from "../components/StatusBanner";
 import { useBookingsListFlow } from "../app-hooks/useBookingsListFlow";
-import { bookingPath, bookingPillClass, formatCurrency, formatStatus, guestPillClass } from "../lib/format";
 
 export default function BookingsPage() {
-  const { searchQuery, setSearchQuery, guestOnly, setGuestOnly, rows, filtered, queueHint, refreshing, onRefresh } =
-    useBookingsListFlow();
+  const {
+    searchQuery,
+    setSearchQuery,
+    guestOnly,
+    setGuestOnly,
+    rows,
+    filtered,
+    month,
+    goToPreviousMonth,
+    goToNextMonth,
+    goToToday,
+    queueHint,
+    refreshing,
+    onRefresh,
+  } = useBookingsListFlow();
+
+  const showCalendar = rows.status === "ok" || filtered.length > 0;
 
   return (
     <AppShell>
@@ -16,7 +30,7 @@ export default function BookingsPage() {
         <div>
           <p className="kicker">Work</p>
           <h1 className="page-title">Bookings</h1>
-          <p className="lede">Search by client name or booking reference. Bulk orders open as a fleet rollup.</p>
+          <p className="lede">Month by month. Open a card for the appointment or fleet order.</p>
         </div>
         <button
           type="button"
@@ -43,9 +57,7 @@ export default function BookingsPage() {
             autoComplete="off"
           />
         </label>
-        <p className="muted">
-          {queueHint}
-        </p>
+        <p className="muted">{queueHint}</p>
         <label className="check-row">
           <input
             type="checkbox"
@@ -58,49 +70,22 @@ export default function BookingsPage() {
 
       {rows.status === "loading" && filtered.length === 0 ? (
         <LoadingLine>Loading bookings…</LoadingLine>
-      ) : filtered.length === 0 ? (
+      ) : rows.status === "error" && filtered.length === 0 ? (
         <EmptyState
-          message={
-            searchQuery.trim()
-              ? "No matching bookings. Try a different name or reference."
-              : rows.status === "error"
-                ? "Could not load bookings. Retry to try again."
-                : "When new bookings arrive, they will appear here."
-          }
-          actionLabel={rows.status === "error" ? "Retry" : undefined}
-          onAction={rows.status === "error" ? onRefresh : undefined}
+          message="Could not load bookings. Retry to try again."
+          actionLabel="Retry"
+          onAction={onRefresh}
           actionDisabled={refreshing}
         />
-      ) : (
-        <ul className="booking-list">
-          {filtered.map((booking) => (
-            <li key={booking.id}>
-              <Link to={bookingPath(booking)} className="booking-item history-link">
-                <div className="booking-item-top">
-                  <strong>{booking.booking_reference}</strong>
-                  <span className={bookingPillClass(booking.status)}>
-                    {formatStatus(booking.status)}
-                  </span>
-                </div>
-                <p>
-                  {booking.client_name}
-                  {booking.is_guest ? (
-                    <>
-                      {" "}
-                      <span className={guestPillClass()}>Guest</span>
-                    </>
-                  ) : null}
-                </p>
-                <p className="muted">
-                  {booking.kind === "bulk_order"
-                    ? `Bulk · ${booking.vehicle_count} vehicle${booking.vehicle_count === 1 ? "" : "s"} · ${formatCurrency(booking.total_amount)} · ${booking.appointment_date}`
-                    : `${booking.client_type} · ${booking.appointment_date}`}
-                </p>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      )}
+      ) : showCalendar ? (
+        <BookingMonthCalendar
+          month={month}
+          rows={filtered}
+          onPrevious={goToPreviousMonth}
+          onNext={goToNextMonth}
+          onToday={goToToday}
+        />
+      ) : null}
     </AppShell>
   );
 }

@@ -88,6 +88,24 @@ export const SUPPORT_API = {
   createCrewPayout: "/api/v1/payouts/create_crew_payout/",
   recordCrewPaymentMade: "/api/v1/payouts/record_crew_payment_made/",
 
+  venuesList: "/api/v1/venues/list_venues/",
+  venueDetail: "/api/v1/venues/get_venue_detail/",
+  createVenue: "/api/v1/venues/create_venue/",
+  updateVenue: "/api/v1/venues/update_venue/",
+  replaceVenueTerms: "/api/v1/venues/replace_terms/",
+  deleteVenue: "/api/v1/venues/delete_venue/",
+
+  valetDaysList: "/api/v1/valet-days/list_valet_days/",
+  valetDayDetail: "/api/v1/valet-days/get_valet_day_detail/",
+  createValetDay: "/api/v1/valet-days/create_valet_day/",
+  updateValetDay: "/api/v1/valet-days/update_valet_day/",
+  openValetDay: "/api/v1/valet-days/open_valet_day/",
+  cancelValetDay: "/api/v1/valet-days/cancel_valet_day/",
+  reassignValetDay: "/api/v1/valet-days/reassign_valet_day/",
+  valetEarnings: "/api/v1/valet-days/earnings_csv/",
+  redeemFreeWash: "/api/v1/valet-days/redeem_free_wash/",
+  markEarningPaid: "/api/v1/valet-days/mark_earning_paid/",
+
   saveNotificationToken: "/api/v1/notifications/save_notification_token/",
 } as const;
 

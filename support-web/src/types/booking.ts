@@ -12,6 +12,8 @@ export type BookingListBase = {
   booking_reference: string;
   booking_date: string;
   appointment_date: string;
+  appointment_date_iso?: string;
+  start_time_hhmm?: string;
   status: BookingStatus;
   client_name: string;
   client_type: string;
@@ -37,6 +39,8 @@ export type BulkOrderListItem = {
   booking_reference: string;
   booking_date: string;
   appointment_date: string;
+  appointment_date_iso?: string;
+  start_time_hhmm?: string;
   status: BookingStatus;
   client_name: string;
   client_type: string;

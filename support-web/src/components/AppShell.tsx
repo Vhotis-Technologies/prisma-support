@@ -17,6 +17,8 @@ type NavIcon =
   | "tickets"
   | "chats"
   | "vouchers"
+  | "venues"
+  | "valet"
   | "payouts"
   | "accounting"
   | "bell"
@@ -39,6 +41,8 @@ const WORK: NavItem[] = [
   { to: "/tickets", label: "Tickets", icon: "tickets" },
   { to: "/crew-chats", label: "Crew Chats", icon: "chats" },
   { to: "/vouchers", label: "Vouchers", icon: "vouchers" },
+  { to: "/venues", label: "Venues", icon: "venues" },
+  { to: "/valet-days", label: "Valet days", icon: "valet" },
   { to: "/payouts", label: "Payouts", icon: "payouts" },
   { to: "/accounting", label: "Accounting", icon: "accounting" },
 ];
@@ -77,6 +81,12 @@ function documentTitle(pathname: string): string {
   if (path === "/activities") return "Activities";
   if (path.startsWith("/vouchers/")) return "Voucher";
   if (path === "/vouchers") return "Vouchers";
+  if (path === "/venues/new") return "New venue";
+  if (path.startsWith("/venues/")) return "Venue";
+  if (path === "/venues") return "Venues";
+  if (path === "/valet-days/new") return "New valet day";
+  if (path.startsWith("/valet-days/")) return "Valet day";
+  if (path === "/valet-days") return "Valet days";
   if (path.startsWith("/payouts/unpaid/")) return "Unpaid earnings";
   if (path.startsWith("/payouts/")) return "Payout";
   if (path === "/payouts") return "Payouts";
@@ -153,6 +163,21 @@ function Icon({ name }: { name: NavIcon }) {
       return (
         <svg {...common}>
           <path d="M12 3v4M12 17v4M4.9 6.5l2.8 2.8M16.3 14.7l2.8 2.8M3 12h4M17 12h4M4.9 17.5l2.8-2.8M16.3 9.3l2.8-2.8" />
+        </svg>
+      );
+    case "venues":
+      return (
+        <svg {...common}>
+          <path d="M4 20V9l8-5 8 5v11" />
+          <path d="M9 20v-6h6v6" />
+        </svg>
+      );
+    case "valet":
+      return (
+        <svg {...common}>
+          <path d="M4 16h16M6 16l2-6h8l2 6" />
+          <circle cx="8" cy="17.5" r="1.5" />
+          <circle cx="16" cy="17.5" r="1.5" />
         </svg>
       );
     case "payouts":

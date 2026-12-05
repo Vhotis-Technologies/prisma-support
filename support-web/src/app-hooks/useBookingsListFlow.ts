@@ -1,8 +1,9 @@
 /**
- * Bookings list with client-side search (same fields as the support app).
+ * Bookings for the month calendar, with client-side search (same fields as the support app).
  * @module app-hooks/useBookingsListFlow
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { bookingDayKey, startOfMonth } from "../lib/bookingCalendar";
 import { getSupportBookingsList } from "../store/api/bookingApi";
 import type { SupportBookingListRow } from "../types/booking";
 import { loadError, type LoadState } from "../lib/load";
@@ -25,6 +26,7 @@ export function useBookingsListFlow() {
     status: "loading",
   });
   const [refreshing, setRefreshing] = useState(false);
+  const [month, setMonth] = useState(() => startOfMonth(new Date()));
 
   useEffect(() => {
     let cancelled = false;
@@ -73,12 +75,24 @@ export function useBookingsListFlow() {
 
   const total = rows.status === "ok" ? rows.data.length : 0;
   const q = normalizeQuery(searchQuery);
+  const monthPrefix = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, "0")}`;
+  const inMonth = filtered.filter((row) => bookingDayKey(row)?.startsWith(monthPrefix)).length;
   const queueHint =
     rows.status === "loading" && total === 0
       ? "Loading bookings…"
       : q && filtered.length !== total
-        ? `${filtered.length} of ${total} appointments`
-        : `${total} appointments`;
+        ? `${inMonth} this month · ${filtered.length} of ${total} match`
+        : `${inMonth} this month · ${total} appointments`;
+
+  const goToPreviousMonth = () => {
+    setMonth((current) => new Date(current.getFullYear(), current.getMonth() - 1, 1));
+  };
+  const goToNextMonth = () => {
+    setMonth((current) => new Date(current.getFullYear(), current.getMonth() + 1, 1));
+  };
+  const goToToday = () => {
+    setMonth(startOfMonth(new Date()));
+  };
 
   return {
     searchQuery,
@@ -87,6 +101,10 @@ export function useBookingsListFlow() {
     setGuestOnly,
     rows,
     filtered,
+    month,
+    goToPreviousMonth,
+    goToNextMonth,
+    goToToday,
     queueHint,
     refreshing,
     onRefresh,
