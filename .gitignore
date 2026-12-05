@@ -45,10 +45,31 @@ env
 # Python
 __pycache__/
 *.py[cod]
+*$py.class
+*.so
+.Python
+*.egg-info/
+.eggs/
+dist/
+build/
+
+# Local / test databases — never commit
+*.sqlite3
+*.sqlite3-*
+*.sqlite
+db.sqlite3
 server/prisma/test_db.sqlite3
 server/prisma/test_db.sqlite3-*
+server/prisma/db.sqlite3
 
+# Application logs (rotated at runtime; do not track)
+*.log
+server/prisma/logs/
+logs/
+
+# Redis dumps
 redis/data/dump.rdb
+dump.rdb
 
 prisma_client/node_modules
 support-app/prisma-support-f1fb0-firebase-adminsdk-fbsvc-ccf1ad777b.json

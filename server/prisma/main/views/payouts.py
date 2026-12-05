@@ -16,6 +16,8 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from main.permissions import enforce_admin_action
+from main.util.audit import log_support_action
 from main.util.proxy_helpers import internal_proxy_headers, require_support_internal_key
 from main.util.ratelimit_helpers import rate_limit_json_response
 
@@ -95,15 +97,15 @@ class SupportPayoutsProxyView(APIView):
                 headers=internal_proxy_headers(request),
                 timeout=60,
             )
-        except requests.RequestException as exc:
-            logger.warning("Support payouts proxy GET %s failed: %s", upstream, exc)
+        except requests.RequestException:
+            logger.warning("Support payouts proxy GET %s failed", upstream, exc_info=True)
             return Response(
-                {"error": f"{upstream} API unavailable", "detail": str(exc)},
+                {"error": f"{upstream} API unavailable"},
                 status=status.HTTP_502_BAD_GATEWAY,
             )
         return self._forward_response(resp)
 
-    def _proxy_post(self, url: str, data: dict, request, upstream: str) -> Response:
+    def _proxy_post(self, url: str, data: dict, request, upstream: str, action: str = "") -> Response:
         """Shared POST forwarder; audit email must not come from request body."""
         try:
             resp = requests.post(
@@ -112,11 +114,18 @@ class SupportPayoutsProxyView(APIView):
                 headers=internal_proxy_headers(request, content_type_json=True),
                 timeout=60,
             )
-        except requests.RequestException as exc:
-            logger.warning("Support payouts proxy POST %s failed: %s", upstream, exc)
+        except requests.RequestException:
+            logger.warning("Support payouts proxy POST %s failed", upstream, exc_info=True)
             return Response(
-                {"error": f"{upstream} API unavailable", "detail": str(exc)},
+                {"error": f"{upstream} API unavailable"},
                 status=status.HTTP_502_BAD_GATEWAY,
+            )
+        if action:
+            log_support_action(
+                action,
+                user_id=getattr(request.user, "id", None),
+                outcome="ok" if resp.ok else f"upstream_{resp.status_code}",
+                domain="payouts",
             )
         return self._forward_response(resp)
 
@@ -159,6 +168,7 @@ class SupportPayoutsProxyView(APIView):
                 {"error": "SUPPORT_INTERNAL_API_KEY is not configured"},
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
+        enforce_admin_action(request, "payouts", action)
 
         if action in CLIENT_POST_ACTIONS:
             base = (settings.CLIENT_API_URL or "").rstrip("/")
@@ -168,7 +178,9 @@ class SupportPayoutsProxyView(APIView):
                     status=status.HTTP_503_SERVICE_UNAVAILABLE,
                 )
             body = self._enrich_post_body(request, action)
-            return self._proxy_post(self._client_url(action), body, request, "Client")
+            return self._proxy_post(
+                self._client_url(action), body, request, "Client", action=action
+            )
 
         if action in DETAILER_POST_ACTIONS:
             base = (getattr(settings, "DETAILER_API_URL", None) or "").rstrip("/")
@@ -178,7 +190,9 @@ class SupportPayoutsProxyView(APIView):
                     status=status.HTTP_503_SERVICE_UNAVAILABLE,
                 )
             body = self._enrich_post_body(request, action)
-            return self._proxy_post(self._detailer_url(action), body, request, "Detailer")
+            return self._proxy_post(
+                self._detailer_url(action), body, request, "Detailer", action=action
+            )
 
         return Response({"error": "Invalid action"}, status=status.HTTP_400_BAD_REQUEST)
 

@@ -19,6 +19,8 @@ from rest_framework.renderers import JSONRenderer
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from main.permissions import enforce_admin_action
+from main.util.audit import log_support_action
 from main.util.proxy_helpers import internal_proxy_headers, require_support_internal_key
 from main.util.ratelimit_helpers import rate_limit_json_response
 
@@ -114,10 +116,10 @@ class SupportCustomersProxyView(APIView):
                 headers=internal_proxy_headers(request),
                 timeout=120,
             )
-        except requests.RequestException as exc:
-            logger.warning("Support customers proxy GET failed: %s", exc)
+        except requests.RequestException:
+            logger.warning("Support customers proxy GET failed", exc_info=True)
             return Response(
-                {"error": "Client API unavailable", "detail": str(exc)},
+                {"error": "Client API unavailable"},
                 status=status.HTTP_502_BAD_GATEWAY,
             )
         return self._forward_response(resp)
@@ -143,10 +145,10 @@ class SupportCustomersProxyView(APIView):
                 headers=headers,
                 timeout=120,
             )
-        except requests.RequestException as exc:
-            logger.warning("Support customers PDF proxy failed: %s", exc)
+        except requests.RequestException:
+            logger.warning("Support customers PDF proxy failed", exc_info=True)
             return Response(
-                {"error": "Client API unavailable", "detail": str(exc)},
+                {"error": "Client API unavailable"},
                 status=status.HTTP_502_BAD_GATEWAY,
             )
 
@@ -166,6 +168,7 @@ class SupportCustomersProxyView(APIView):
         """Proxy subscription/vehicle/branch mutations to client API."""
         if action not in PATCH_ACTIONS:
             return Response({"error": "Invalid action"}, status=status.HTTP_400_BAD_REQUEST)
+        enforce_admin_action(request, "customers", action)
         key_err = self._require_key()
         if key_err:
             return key_err
@@ -183,12 +186,18 @@ class SupportCustomersProxyView(APIView):
                 headers=internal_proxy_headers(request, content_type_json=True),
                 timeout=60,
             )
-        except requests.RequestException as exc:
-            logger.warning("Support customers proxy PATCH failed: %s", exc)
+        except requests.RequestException:
+            logger.warning("Support customers proxy PATCH failed", exc_info=True)
             return Response(
-                {"error": "Client API unavailable", "detail": str(exc)},
+                {"error": "Client API unavailable"},
                 status=status.HTTP_502_BAD_GATEWAY,
             )
+        log_support_action(
+            action,
+            user_id=getattr(request.user, "id", None),
+            outcome="ok" if resp.ok else f"upstream_{resp.status_code}",
+            domain="customers",
+        )
         return self._forward_response(resp)
 
     def post(self, request, action, *args, **kwargs):
@@ -197,6 +206,7 @@ class SupportCustomersProxyView(APIView):
             return self._forward_pdf(request)
         if action not in POST_ACTIONS:
             return Response({"error": "Invalid action"}, status=status.HTTP_400_BAD_REQUEST)
+        enforce_admin_action(request, "customers", action)
         key_err = self._require_key()
         if key_err:
             return key_err
@@ -214,10 +224,16 @@ class SupportCustomersProxyView(APIView):
                 headers=internal_proxy_headers(request, content_type_json=True),
                 timeout=120,
             )
-        except requests.RequestException as exc:
-            logger.warning("Support customers proxy POST failed: %s", exc)
+        except requests.RequestException:
+            logger.warning("Support customers proxy POST failed", exc_info=True)
             return Response(
-                {"error": "Client API unavailable", "detail": str(exc)},
+                {"error": "Client API unavailable"},
                 status=status.HTTP_502_BAD_GATEWAY,
             )
+        log_support_action(
+            action,
+            user_id=getattr(request.user, "id", None),
+            outcome="ok" if resp.ok else f"upstream_{resp.status_code}",
+            domain="customers",
+        )
         return self._forward_response(resp)

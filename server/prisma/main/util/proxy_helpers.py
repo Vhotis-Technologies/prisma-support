@@ -1,11 +1,29 @@
 """Helpers for support BFF → client/detailer proxy requests and validation of incoming bridge requests."""
 
+from __future__ import annotations
+
+import hmac
+import logging
+
 from django.conf import settings
-from rest_framework.response import Response
 from rest_framework import status as http_status
+from rest_framework.exceptions import (
+    APIException,
+    AuthenticationFailed,
+    PermissionDenied,
+)
+from rest_framework.response import Response
 
 SUPPORT_ACTOR_HEADER = "X-Support-Actor-Email"
 INTERNAL_KEY_HEADER = "X-Support-Internal-Key"
+
+logger = logging.getLogger(__name__)
+
+
+class ServiceUnavailable(APIException):
+    status_code = http_status.HTTP_503_SERVICE_UNAVAILABLE
+    default_detail = "Service temporarily unavailable."
+    default_code = "service_unavailable"
 
 
 def require_support_internal_key() -> str | None:
@@ -13,45 +31,63 @@ def require_support_internal_key() -> str | None:
     return (getattr(settings, "SUPPORT_INTERNAL_API_KEY", None) or "").strip() or None
 
 
+def assert_internal_key(request) -> None:
+    """
+    Validate ``X-Support-Internal-Key`` or raise a DRF exception.
+
+    - missing config → 503
+    - missing header → 401 (AuthenticationFailed)
+    - wrong key → 403 (PermissionDenied)
+
+    Emits ``support.bridge.auth_failed reason=…`` without logging the key.
+    Prefer ``SupportInternalKeyAuthentication`` on views so missing keys
+    become 401 via DRF's authenticator + permission flow.
+    """
+    expected_key = require_support_internal_key()
+    if not expected_key:
+        logger.warning("support.bridge.auth_failed reason=not_configured")
+        raise ServiceUnavailable(
+            detail="SUPPORT_INTERNAL_API_KEY not configured on support server"
+        )
+
+    received_key = request.headers.get(INTERNAL_KEY_HEADER, "").strip()
+    if not received_key:
+        logger.warning("support.bridge.auth_failed reason=missing")
+        raise AuthenticationFailed(detail="Missing X-Support-Internal-Key header")
+
+    if not hmac.compare_digest(received_key.encode("utf-8"), expected_key.encode("utf-8")):
+        logger.warning("support.bridge.auth_failed reason=invalid")
+        raise PermissionDenied(detail="Invalid X-Support-Internal-Key")
+
+
 def validate_internal_key(request) -> tuple[bool, Response | None]:
     """
     Validate that incoming request has correct X-Support-Internal-Key header.
-    
-    Used by bridge endpoints that receive requests from detailer BFF.
-    
+
+    Prefer ``assert_internal_key`` / ``HasSupportInternalKey`` for new code so
+    DRF can negotiate renderers. Kept for callers that need a Response tuple.
+
     Returns:
         (True, None) if valid
         (False, error_response) if invalid or missing
     """
-    expected_key = require_support_internal_key()
-    if not expected_key:
+    try:
+        assert_internal_key(request)
+    except ServiceUnavailable as exc:
         return (
             False,
-            Response(
-                {"error": "SUPPORT_INTERNAL_API_KEY not configured on support server"},
-                status=http_status.HTTP_503_SERVICE_UNAVAILABLE
-            )
+            Response({"error": str(exc.detail)}, status=http_status.HTTP_503_SERVICE_UNAVAILABLE),
         )
-    
-    received_key = request.headers.get(INTERNAL_KEY_HEADER, "").strip()
-    if not received_key:
+    except AuthenticationFailed as exc:
         return (
             False,
-            Response(
-                {"error": "Missing X-Support-Internal-Key header"},
-                status=http_status.HTTP_401_UNAUTHORIZED
-            )
+            Response({"error": str(exc.detail)}, status=http_status.HTTP_401_UNAUTHORIZED),
         )
-    
-    if received_key != expected_key:
+    except PermissionDenied as exc:
         return (
             False,
-            Response(
-                {"error": "Invalid X-Support-Internal-Key"},
-                status=http_status.HTTP_403_FORBIDDEN
-            )
+            Response({"error": str(exc.detail)}, status=http_status.HTTP_403_FORBIDDEN),
         )
-    
     return (True, None)
 
 

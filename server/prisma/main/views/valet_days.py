@@ -3,6 +3,8 @@ import logging
 
 import requests
 from django.conf import settings
+from main.permissions import enforce_admin_action
+from main.util.audit import log_support_action
 from main.util.proxy_helpers import internal_proxy_headers
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
@@ -47,9 +49,22 @@ class SupportValetDaysProxyView(APIView):
                 resp = requests.get(self._url(action), params=dict(request.query_params), **kwargs)
             else:
                 resp = requests.request(method.upper(), self._url(action), json=request.data, **kwargs)
-        except requests.RequestException as exc:
-            logger.warning("Support valet day proxy failed: %s", exc)
-            return Response({"error": "Client API unavailable", "detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+        except requests.RequestException:
+            logger.warning("Support valet day proxy failed action=%s", action, exc_info=True)
+            return Response({"error": "Client API unavailable"}, status=status.HTTP_502_BAD_GATEWAY)
+        if method != "get":
+            if action == "redeem_free_wash" and not resp.ok:
+                logger.warning(
+                    "redeem_free_wash_rejected status=%s user_id=%s",
+                    resp.status_code,
+                    getattr(request.user, "id", None),
+                )
+            log_support_action(
+                action,
+                user_id=getattr(request.user, "id", None),
+                outcome="ok" if resp.ok else f"upstream_{resp.status_code}",
+                domain="valet_days",
+            )
         return self._forward(resp)
 
     def get(self, request, action, *args, **kwargs):
@@ -60,9 +75,11 @@ class SupportValetDaysProxyView(APIView):
     def post(self, request, action, *args, **kwargs):
         if action not in POST_ACTIONS:
             return Response({"error": "Invalid action"}, status=status.HTTP_400_BAD_REQUEST)
+        enforce_admin_action(request, "valet_days", action)
         return self._send(request, action, "post")
 
     def patch(self, request, action, *args, **kwargs):
         if action not in PATCH_ACTIONS:
             return Response({"error": "Invalid action"}, status=status.HTTP_400_BAD_REQUEST)
+        enforce_admin_action(request, "valet_days", action)
         return self._send(request, action, "patch")
