@@ -20,6 +20,8 @@ from django.urls import path, include
 from django.conf import settings
 from django.conf.urls.static import static
 
+handler500 = 'main.util.exception_handlers.json_server_error'
+
 
 def health(_request):
     """Load-balancer liveness probe; returns plain ``ok``."""
@@ -28,6 +30,7 @@ def health(_request):
 
 urlpatterns = [
     path('health', health),
+    path('health/', health),
     path('support-admin/', admin.site.urls),
     path('api/v1/', include('main.urls')),
 ]

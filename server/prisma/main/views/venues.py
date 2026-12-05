@@ -7,6 +7,8 @@ import logging
 
 import requests
 from django.conf import settings
+from main.permissions import enforce_admin_action
+from main.util.audit import log_support_action
 from main.util.proxy_helpers import internal_proxy_headers
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
@@ -58,10 +60,10 @@ class SupportVenuesProxyView(APIView):
                 headers=self._headers(request),
                 timeout=60,
             )
-        except requests.RequestException as exc:
-            logger.warning("Support venues proxy GET failed: %s", exc)
+        except requests.RequestException:
+            logger.warning("Support venues proxy GET failed", exc_info=True)
             return Response(
-                {"error": "Client API unavailable", "detail": str(exc)},
+                {"error": "Client API unavailable"},
                 status=status.HTTP_502_BAD_GATEWAY,
             )
         return self._forward_response(resp)
@@ -69,6 +71,7 @@ class SupportVenuesProxyView(APIView):
     def post(self, request, action, *args, **kwargs):
         if action not in POST_ACTIONS:
             return Response({"error": "Invalid action"}, status=status.HTTP_400_BAD_REQUEST)
+        enforce_admin_action(request, "venues", action)
         if not (settings.CLIENT_API_URL or "").rstrip("/"):
             return self._no_client_url()
         try:
@@ -78,17 +81,24 @@ class SupportVenuesProxyView(APIView):
                 headers=self._headers(request, content_type_json=True),
                 timeout=60,
             )
-        except requests.RequestException as exc:
-            logger.warning("Support venues proxy POST failed: %s", exc)
+        except requests.RequestException:
+            logger.warning("Support venues proxy POST failed", exc_info=True)
             return Response(
-                {"error": "Client API unavailable", "detail": str(exc)},
+                {"error": "Client API unavailable"},
                 status=status.HTTP_502_BAD_GATEWAY,
             )
+        log_support_action(
+            action,
+            user_id=getattr(request.user, "id", None),
+            outcome="ok" if resp.ok else f"upstream_{resp.status_code}",
+            domain="venues",
+        )
         return self._forward_response(resp)
 
     def patch(self, request, action, *args, **kwargs):
         if action not in PATCH_ACTIONS:
             return Response({"error": "Invalid action"}, status=status.HTTP_400_BAD_REQUEST)
+        enforce_admin_action(request, "venues", action)
         if not (settings.CLIENT_API_URL or "").rstrip("/"):
             return self._no_client_url()
         try:
@@ -98,17 +108,24 @@ class SupportVenuesProxyView(APIView):
                 headers=self._headers(request, content_type_json=True),
                 timeout=60,
             )
-        except requests.RequestException as exc:
-            logger.warning("Support venues proxy PATCH failed: %s", exc)
+        except requests.RequestException:
+            logger.warning("Support venues proxy PATCH failed", exc_info=True)
             return Response(
-                {"error": "Client API unavailable", "detail": str(exc)},
+                {"error": "Client API unavailable"},
                 status=status.HTTP_502_BAD_GATEWAY,
             )
+        log_support_action(
+            action,
+            user_id=getattr(request.user, "id", None),
+            outcome="ok" if resp.ok else f"upstream_{resp.status_code}",
+            domain="venues",
+        )
         return self._forward_response(resp)
 
     def delete(self, request, action, *args, **kwargs):
         if action not in DELETE_ACTIONS:
             return Response({"error": "Invalid action"}, status=status.HTTP_400_BAD_REQUEST)
+        enforce_admin_action(request, "venues", action)
         if not (settings.CLIENT_API_URL or "").rstrip("/"):
             return self._no_client_url()
         try:
@@ -118,10 +135,16 @@ class SupportVenuesProxyView(APIView):
                 headers=self._headers(request),
                 timeout=60,
             )
-        except requests.RequestException as exc:
-            logger.warning("Support venues proxy DELETE failed: %s", exc)
+        except requests.RequestException:
+            logger.warning("Support venues proxy DELETE failed", exc_info=True)
             return Response(
-                {"error": "Client API unavailable", "detail": str(exc)},
+                {"error": "Client API unavailable"},
                 status=status.HTTP_502_BAD_GATEWAY,
             )
+        log_support_action(
+            action,
+            user_id=getattr(request.user, "id", None),
+            outcome="ok" if resp.ok else f"upstream_{resp.status_code}",
+            domain="venues",
+        )
         return self._forward_response(resp)

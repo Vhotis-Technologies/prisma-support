@@ -4,6 +4,7 @@ services:
       context: ./server
       dockerfile: Dockerfile
     container_name: support_server
+    restart: unless-stopped
     ports:
       - "8002:8000"
     volumes:
@@ -13,9 +14,25 @@ services:
     environment:
       - DJANGO_SETTINGS_MODULE=prisma.settings
       - PRISMA_ENV=production
-      - ALLOWED_HOSTS=*
+      - REDIS_HOST=prisma_redis
+      - REDIS_PORT=6379
     networks:
       - prisma_shared_net
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')\" || exit 1",
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
 
   support_web:
     # Public SPA. Put Nginx Proxy Manager / DNS in front of host :8082.
@@ -32,12 +49,23 @@ services:
     networks:
       - prisma_shared_net
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
 
   support_celery:
     build:
       context: ./server
       dockerfile: Dockerfile
     container_name: support_celery
+    restart: unless-stopped
     command: celery -A prisma.celery worker --loglevel=info
     volumes:
       - ./server/prisma:/app
@@ -46,15 +74,19 @@ services:
     environment:
       - DJANGO_SETTINGS_MODULE=prisma.settings
       - PRISMA_ENV=production
-      - CELERY_BROKER_URL=redis://prisma_redis:6379/0
-      - REDIS_URL=redis://prisma_redis:6379/0
-      - CELERY_RESULT_BACKEND=redis://prisma_redis:6379/1
+      - REDIS_HOST=prisma_redis
+      - REDIS_PORT=6379
       - CELERY_WORKER_CONCURRENCY=3
     depends_on:
       support_server:
         condition: service_started
     networks:
       - prisma_shared_net
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
 
 networks:
   prisma_shared_net:

@@ -33,10 +33,19 @@ class NotificationsView(APIView):
 
     def _save_notification_token(self, request):
         """Persist Expo/device push token on the authenticated support ``User``."""
+        import logging
+
         try:
             token = request.data.get("token")
             request.user.notification_token = token
             request.user.save(update_fields=["notification_token"])
             return Response({"success": True}, status=status.HTTP_200_OK)
-        except Exception as e:
-            return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        except Exception:
+            logging.getLogger(__name__).exception(
+                "support.notification_token_failed user_id=%s",
+                getattr(request.user, "id", None),
+            )
+            return Response(
+                {"error": "Failed to save notification token"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )

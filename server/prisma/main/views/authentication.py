@@ -181,8 +181,17 @@ class AuthenticationView(CreateAPIView):
                 },
                 status=status.HTTP_201_CREATED,
             )
-        except Exception as e:
-            return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception:
+            import logging
+
+            logging.getLogger(__name__).exception(
+                "support.invite_failed actor_id=%s",
+                getattr(request.user, "id", None),
+            )
+            return Response(
+                {"error": "Failed to create support staff account."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
 
 @method_decorator(
@@ -224,4 +233,24 @@ class LogoutView(APIView):
                 },
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
+
+        # Optionally revoke the short-lived access token so WS disconnects immediately.
+        access = request.data.get("access")
+        if access:
+            try:
+                from django.core.cache import cache
+                from rest_framework_simplejwt.tokens import AccessToken
+
+                access_token = AccessToken(access)
+                jti = access_token.get("jti")
+                exp = access_token.get("exp")
+                if jti and exp:
+                    from django.utils import timezone
+
+                    ttl = max(int(exp - timezone.now().timestamp()), 1)
+                    cache.set(f"blacklist_access_{jti}", True, timeout=ttl)
+            except Exception:
+                # Access revoke is best-effort; refresh blacklist already succeeded.
+                pass
+
         return Response({"message": "Logged out successfully."}, status=status.HTTP_200_OK)

@@ -2,6 +2,9 @@
 # docker compose -f docker-compose-staging.yml up -d --build
 # Public hosts: staging.support.prismavalet.com (API), staging.desk.prismavalet.com (SPA).
 # Direct SPA: host :8382
+#
+# Redis: do not publish Redis ports. Set REDIS_PASSWORD in .env.staging (same as shared Redis requirepass).
+# Postgres: bound to 127.0.0.1 only (not 0.0.0.0).
 
 name: prisma_support_staging
 
@@ -16,19 +19,26 @@ services:
       - support_staging_pgdata:/var/lib/postgresql/data
     networks:
       - prisma_shared_net
+    # Host-only bind — never expose Postgres to the public internet.
     ports:
-      - "5435:5432"
+      - "127.0.0.1:5435:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 5s
       timeout: 5s
       retries: 10
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
 
   support_staging_server:
     container_name: support_staging_server
     build:
       context: ./server
       dockerfile: Dockerfile
+    restart: unless-stopped
     ports:
       - "8300:8000"
     volumes:
@@ -38,6 +48,9 @@ services:
     environment:
       - DJANGO_SETTINGS_MODULE=prisma.settings
       - PRISMA_ENV=staging
+      - REDIS_HOST=client_staging_redis
+      - REDIS_PORT=6379
+    # Production-like ASGI server (not manage.py runserver).
     command: daphne -b 0.0.0.0 -p 8000 prisma.asgi:application
     depends_on:
       support_postgres:
@@ -45,10 +58,20 @@ services:
     networks:
       - prisma_shared_net
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      test:
+        [
+          "CMD-SHELL",
+          "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')\" || exit 1",
+        ]
       interval: 30s
       timeout: 10s
       retries: 3
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
 
   # SPA at host :8382 / https://staging.desk.prismavalet.com
   support_staging_web:
@@ -65,12 +88,23 @@ services:
     networks:
       - prisma_shared_net
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
 
   support_staging_celery:
     build:
       context: ./server
       dockerfile: Dockerfile
     container_name: support_staging_celery
+    restart: unless-stopped
     command: celery -A prisma.celery worker --loglevel=info
     volumes:
       - ./server/prisma:/app
@@ -79,6 +113,8 @@ services:
     environment:
       - DJANGO_SETTINGS_MODULE=prisma.settings
       - PRISMA_ENV=staging
+      - REDIS_HOST=client_staging_redis
+      - REDIS_PORT=6379
       - CELERY_WORKER_CONCURRENCY=3
     depends_on:
       support_staging_server:
@@ -87,6 +123,11 @@ services:
         condition: service_healthy
     networks:
       - prisma_shared_net
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
 
 volumes:
   support_staging_pgdata:

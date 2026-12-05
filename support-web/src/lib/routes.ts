@@ -106,6 +106,9 @@ export const SUPPORT_API = {
   redeemFreeWash: "/api/v1/valet-days/redeem_free_wash/",
   markEarningPaid: "/api/v1/valet-days/mark_earning_paid/",
 
+  placeAutocomplete: "/api/v1/places/autocomplete/",
+  placeDetails: "/api/v1/places/details/",
+
   saveNotificationToken: "/api/v1/notifications/save_notification_token/",
 } as const;
 

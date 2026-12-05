@@ -16,69 +16,94 @@ logger = logging.getLogger(__name__)
 class CrewChatConsumer(AsyncWebsocketConsumer):
     """
     Support staff websocket for crew chat.
-    
+
     URL: /ws/crew-chat/<thread_id>/?token=<support_jwt>
-    
+
     Support staff connects to a specific thread to receive real-time messages.
     Messages are broadcast to all connected clients (support + crew on detailer WS).
     """
-    
+
     async def connect(self):
         self.thread_id = self.scope['url_route']['kwargs']['thread_id']
         self.room_group_name = f'crew_chat_{self.thread_id}'
         self.user = None
         self.user_name = None
-        
-        # Extract JWT from query string
+
         query_string = self.scope.get('query_string', b'').decode()
         token = None
         for param in query_string.split('&'):
             if param.startswith('token='):
                 token = param.split('token=', 1)[1]
                 break
-        
+
         if not token:
-            logger.warning("WS connection rejected: missing token")
+            logger.warning("support.ws.auth_failed reason=missing_token")
             await self.close(code=4003)
             return
-        
-        # Verify JWT and get support staff user
+
         try:
-            # Lazy import to avoid AppRegistryNotReady error
             from rest_framework_simplejwt.tokens import AccessToken
-            
+            from rest_framework_simplejwt.exceptions import TokenError
+            from django.core.cache import cache
+
             access_token = AccessToken(token)
+            jti = access_token.get("jti")
+            if jti and cache.get(f"blacklist_access_{jti}"):
+                logger.warning("support.ws.auth_failed reason=blacklisted_access")
+                await self.close(code=4003)
+                return
+
             user_id = access_token['user_id']
             self.user = await self.get_support_staff_user(user_id)
-            
+
             if not self.user:
-                logger.warning(f"WS connection rejected: user {user_id} not found or not support staff")
+                logger.warning(
+                    "support.ws.auth_failed reason=not_support_staff user_id=%s",
+                    user_id,
+                )
                 await self.close(code=4004)
                 return
-            
+
+            if not getattr(self.user, "is_active", True):
+                logger.warning(
+                    "support.ws.auth_failed reason=inactive_user user_id=%s",
+                    user_id,
+                )
+                await self.close(code=4003)
+                return
+
             self.user_name = f"{self.user.first_name} {self.user.last_name}".strip() or "Support"
-            
-        except Exception as e:
-            logger.warning(f"WS auth failed: {e}")
+
+        except TokenError:
+            logger.warning("support.ws.auth_failed reason=invalid_token")
             await self.close(code=4003)
             return
-        
-        # Verify thread exists
+        except Exception:
+            logger.warning("support.ws.auth_failed reason=token_error", exc_info=True)
+            await self.close(code=4003)
+            return
+
         thread_exists = await self.check_thread_exists(self.thread_id)
         if not thread_exists:
-            logger.warning(f"WS connection rejected: thread {self.thread_id} not found")
+            logger.warning(
+                "support.ws.auth_failed reason=thread_not_found thread_id=%s",
+                self.thread_id,
+            )
             await self.close(code=4004)
             return
-        
-        # Join room group
+
         await self.channel_layer.group_add(
             self.room_group_name,
             self.channel_name
         )
-        
+
         await self.accept()
-        logger.info(f"Support staff {self.user.email} joined thread {self.thread_id}")
-    
+        logger.info(
+            "support.ws.joined user_id=%s thread_id=%s",
+            self.user.id,
+            self.thread_id,
+        )
+
     async def disconnect(self, close_code):
         """Leave room group on disconnect."""
         if hasattr(self, 'room_group_name'):
@@ -87,20 +112,23 @@ class CrewChatConsumer(AsyncWebsocketConsumer):
                 self.channel_name
             )
             if hasattr(self, 'user') and self.user:
-                logger.info(f"Support staff {self.user.email} left thread {self.thread_id}")
-    
+                logger.info(
+                    "support.ws.left user_id=%s thread_id=%s",
+                    self.user.id,
+                    self.thread_id,
+                )
+
     async def receive(self, text_data):
         """Handle incoming messages from support staff."""
         try:
             data = json.loads(text_data)
             message_type = data.get('type', 'message')
-            
+
             if message_type == 'message':
                 body = data.get('body', '').strip()
                 if not body:
                     return
-                
-                # Save message to database
+
                 message, error_code = await self.save_message(
                     thread_id=self.thread_id,
                     body=body,
@@ -108,7 +136,7 @@ class CrewChatConsumer(AsyncWebsocketConsumer):
                     sender_id=str(self.user.id),
                     sender_name=self.user_name
                 )
-                
+
                 if error_code == 'thread_closed':
                     await self.send(text_data=json.dumps({
                         'type': 'thread_status',
@@ -118,10 +146,13 @@ class CrewChatConsumer(AsyncWebsocketConsumer):
                     return
 
                 if not message:
-                    logger.error(f"Failed to save message for thread {self.thread_id}")
+                    logger.error(
+                        "support.ws.save_failed thread_id=%s user_id=%s",
+                        self.thread_id,
+                        getattr(self.user, "id", None),
+                    )
                     return
-                
-                # Broadcast to room (all support staff on this thread + crew)
+
                 await self.channel_layer.group_send(
                     self.room_group_name,
                     {
@@ -130,14 +161,21 @@ class CrewChatConsumer(AsyncWebsocketConsumer):
                     }
                 )
         except json.JSONDecodeError:
-            logger.warning(f"Invalid JSON received from {self.user.email}")
-        except Exception as e:
-            logger.error(f"Error handling message: {e}")
-    
+            logger.warning(
+                "support.ws.invalid_json user_id=%s",
+                getattr(self.user, "id", None),
+            )
+        except Exception:
+            logger.exception(
+                "support.ws.receive_error user_id=%s thread_id=%s",
+                getattr(self.user, "id", None),
+                getattr(self, "thread_id", None),
+            )
+
     async def chat_message(self, event):
         """
         Receive message from room group and send to WebSocket.
-        
+
         Called when a message is broadcast to the room group.
         """
         message = event['message']
@@ -150,7 +188,7 @@ class CrewChatConsumer(AsyncWebsocketConsumer):
             'status': event['status'],
             'thread_id': event.get('thread_id'),
         }))
-    
+
     @database_sync_to_async
     def get_support_staff_user(self, user_id):
         """Get support user by JWT user_id, ensuring they are support staff."""
@@ -160,7 +198,7 @@ class CrewChatConsumer(AsyncWebsocketConsumer):
             return support_staff.user
         except ObjectDoesNotExist:
             return None
-    
+
     @database_sync_to_async
     def check_thread_exists(self, thread_id):
         """Check if thread exists."""
@@ -169,17 +207,17 @@ class CrewChatConsumer(AsyncWebsocketConsumer):
             return CrewChatThread.objects.filter(id=thread_id).exists()
         except Exception:
             return False
-    
+
     @database_sync_to_async
     def save_message(self, thread_id, body, sender_role, sender_id, sender_name):
         """Save message to database and return gifted-chat format."""
         try:
             from main.models.crew_chat import CrewChatThread, CrewChatMessage
-            
+
             thread = CrewChatThread.objects.get(id=thread_id)
             if thread.status == CrewChatThread.Status.CLOSED:
                 return None, 'thread_closed'
-            
+
             message = CrewChatMessage.objects.create(
                 thread=thread,
                 sender_role=sender_role,
@@ -187,16 +225,14 @@ class CrewChatConsumer(AsyncWebsocketConsumer):
                 sender_name=sender_name,
                 body=body,
             )
-            
-            # Update thread
+
             thread.last_message_at = message.created_at
-            
-            # Increment unread count for the other side
+
             if sender_role == 'support':
                 thread.crew_unread_count += 1
             else:
                 thread.support_unread_count += 1
-            
+
             thread.save(update_fields=['last_message_at', 'crew_unread_count', 'support_unread_count'])
 
             if sender_role == 'support':
@@ -207,9 +243,9 @@ class CrewChatConsumer(AsyncWebsocketConsumer):
                     body=body,
                     sender_name=sender_name,
                 )
-            
+
             return message.to_gifted_chat_format(), None
-            
-        except Exception as e:
-            logger.error(f"Error saving message: {e}")
+
+        except Exception:
+            logger.exception("support.ws.save_message_error thread_id=%s", thread_id)
             return None, 'failed'
