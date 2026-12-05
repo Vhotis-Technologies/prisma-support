@@ -1,4 +1,3 @@
-import { useOnboarding } from "@/app/app_hooks/useOnboarding";
 import StyledText from "@/app/components/helpers/StyledText";
 import StyledTextInput from "@/app/components/helpers/StyledTextInput";
 import { useAuthContext } from "@/app/contexts/AuthContextProvider";
@@ -23,7 +22,6 @@ const SigninScreen = () => {
   const borderColor = useThemeColor({}, "borders");
   const buttonBg = useThemeColor({}, "button");
   const buttonText = useThemeColor({}, "buttonText");
-  const { navigateToSignUp } = useOnboarding();
   const { handleLogin } = useAuthContext();
 
   const [email, setEmail] = useState("");
@@ -120,9 +118,9 @@ const SigninScreen = () => {
               Sign in
             </Button>
           )}
-          <Button mode="text" onPress={navigateToSignUp} textColor={textColor}>
-            Need an account? Sign up
-          </Button>
+          <StyledText variant="bodySmall" style={{ color: textColor, opacity: 0.75, marginTop: 8 }}>
+            Need an account? Ask a support admin to invite you.
+          </StyledText>
           <Button mode="text" onPress={() => router.back()} textColor={textColor}>
             Back
           </Button>

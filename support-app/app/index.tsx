@@ -5,7 +5,7 @@ import { Button } from "react-native-paper";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 export default function Index() {
-  const { navigateToSignIn, navigateToSignUp } = useOnboarding();
+  const { navigateToSignIn } = useOnboarding();
   const backgroundColor = useThemeColor({}, "background");
   const textColor = useThemeColor({}, "text");
   const buttonBg = useThemeColor({}, "button");
@@ -16,7 +16,8 @@ export default function Index() {
       <View style={styles.inner}>
         <Text style={[styles.title, { color: textColor }]}>Support</Text>
         <Text style={[styles.subtitle, { color: textColor }]}>
-          Sign in to your account or create a support staff profile.
+          Sign in with your support staff account. New accounts are created by an
+          admin (Django admin or an admin invite).
         </Text>
         <Button
           mode="contained"
@@ -25,14 +26,6 @@ export default function Index() {
           labelStyle={{ color: buttonText }}
         >
           Sign in
-        </Button>
-        <Button
-          mode="outlined"
-          onPress={navigateToSignUp}
-          style={styles.btn}
-          textColor={textColor}
-        >
-          Sign up
         </Button>
       </View>
     </SafeAreaView>

@@ -26,7 +26,7 @@ def resolve_support_app_role(user) -> str:
 
 
 def support_app_user_payload(user) -> dict:
-    """User object for support app responses (login, register, /me)."""
+    """User object for support app responses (login, invite, /me)."""
     return {
         "id": str(user.id),
         "email": user.email,

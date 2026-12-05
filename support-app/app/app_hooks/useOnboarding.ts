@@ -1,7 +1,7 @@
 /**
- * Unauthenticated onboarding routes: sign-in / sign-up navigation and Redux `onboardingSlice` helpers.
+ * Unauthenticated onboarding routes: sign-in navigation and Redux `onboardingSlice` helpers.
  *
- * `signUpRole` persists the user’s role choice during multi-step sign-up before auth completes.
+ * Public self-signup is disabled; staff accounts are created by an admin.
  *
  * @module app_hooks/useOnboarding
  */
@@ -26,10 +26,6 @@ export function useOnboarding() {
     router.push("/onboarding/SigninScreen" as Href);
   }, []);
 
-  const navigateToSignUp = useCallback(() => {
-    router.push("/onboarding/SignUpScreen" as Href);
-  }, []);
-
   const setRole = useCallback(
     (role: SignUpRoleSelection) => {
       dispatch(setSignUpRole(role));
@@ -46,6 +42,5 @@ export function useOnboarding() {
     setSignUpRole: setRole,
     clearOnboarding: resetOnboarding,
     navigateToSignIn,
-    navigateToSignUp,
   };
 }
