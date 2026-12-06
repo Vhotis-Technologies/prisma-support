@@ -327,6 +327,15 @@ else:
     }
 RATELIMIT_USE_CACHE = 'default'
 
+# Microsoft Graph transactional mail.
+# GRAPH_USER is the real mailbox in POST /users/{GRAPH_USER}/sendMail.
+# noreply@ is a send-as alias (From only). Replies and contact links stay on support@.
+# GRAPH_SENDER is a legacy name for the mailbox, used only when GRAPH_USER is unset.
+GRAPH_USER = (os.getenv('GRAPH_USER') or os.getenv('GRAPH_SENDER') or '').strip()
+GRAPH_FROM_EMAIL = (os.getenv('GRAPH_FROM_EMAIL') or 'noreply@prismavalet.com').strip()
+GRAPH_FROM_NAME = (os.getenv('GRAPH_FROM_NAME') or 'Prisma Car Care').strip()
+GRAPH_REPLY_TO = (os.getenv('GRAPH_REPLY_TO') or 'support@prismavalet.com').strip()
+
 # Avoid email / Celery side effects during the test suite.
 if _IS_TESTING:
     EMAIL_BACKEND = 'django.core.mail.backends.locmem.EmailBackend'
